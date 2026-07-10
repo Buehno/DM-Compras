@@ -258,7 +258,9 @@ def registrar_pedido():
 
 if __name__ == "__main__":
     from flask import Flask
+    from comum.erros import registrar_handler_erro_json
     app = Flask(__name__)
     CORS(app)
+    registrar_handler_erro_json(app)
     app.register_blueprint(bp)
     app.run(host="0.0.0.0", port=int(os.environ.get("PORTA_AGENTE2", 5002)), debug=True)

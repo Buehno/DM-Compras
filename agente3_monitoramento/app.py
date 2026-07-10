@@ -303,7 +303,9 @@ Decida: renovar, renegociar ou novo sourcing?"""
 
 if __name__ == "__main__":
     from flask import Flask
+    from comum.erros import registrar_handler_erro_json
     app = Flask(__name__)
     CORS(app)
+    registrar_handler_erro_json(app)
     app.register_blueprint(bp)
     app.run(host="0.0.0.0", port=int(os.environ.get("PORTA_AGENTE3", 5003)), debug=True)

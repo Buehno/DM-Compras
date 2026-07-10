@@ -23,9 +23,11 @@ load_dotenv()
 from agente1_classificador.app import bp as bp_agente1
 from agente2_cotacao.app import bp as bp_agente2
 from agente3_monitoramento.app import bp as bp_agente3
+from comum.erros import registrar_handler_erro_json
 
 app = Flask(__name__)
 CORS(app)
+registrar_handler_erro_json(app)
 
 RAIZ = Path(__file__).parent.parent
 
