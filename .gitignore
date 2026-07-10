@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+*.log
+.claude/settings.local.json
+
+# estado gerado em runtime (recriado automaticamente no primeiro uso)
+comum/estado_simulado.json
+comum/config_regras.json

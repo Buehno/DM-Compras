@@ -1,0 +1,106 @@
+/* Estilo compartilhado dos 3 painéis IAgentics + Desk Manager.
+   Servido por cada agente em /estilo.css (ver rota Flask em app.py). */
+
+:root {
+  --bg: #0d1021; --painel: #161a2e; --painel2: #1c2140;
+  --verde: #16c79a; --azul: #4f7df9; --laranja: #f0a13a;
+  --vermelho: #e05260; --texto: #dfe3f0; --muted: #8890ad;
+  --borda: #2a3155;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--texto); font-family: 'Segoe UI', Arial, sans-serif; padding: 24px; }
+h1 { font-size: 1.3rem; color: var(--verde); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+h1 .icone { font-size: 1.2em; }
+.sub { color: var(--muted); font-size: .85rem; margin-bottom: 18px; }
+.card { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+.card h2 { font-size: 1rem; margin-bottom: 4px; color: var(--azul); }
+h3 { font-size: .95rem; color: var(--azul); margin-top: 18px; margin-bottom: 6px; }
+
+/* Indicador de fonte de dados ao vivo (tabelas vindas do Desk Manager) */
+.fonte { font-size: .75rem; color: var(--muted); margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+.fonte b { color: var(--azul); }
+.vivo {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--verde); box-shadow: 0 0 6px var(--verde);
+  animation: pulsar 1.8s ease-in-out infinite;
+}
+@keyframes pulsar { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* Abas */
+.abas { display: flex; gap: 6px; margin-bottom: 0; flex-wrap: wrap; }
+.aba {
+  padding: 10px 20px; border-radius: 10px 10px 0 0; cursor: pointer; font-size: .87rem;
+  background: var(--painel2); color: var(--muted); border: 1px solid var(--borda); border-bottom: none;
+  transition: background .15s, color .15s;
+}
+.aba:hover { color: var(--texto); }
+.aba.ativa { background: var(--painel); color: var(--verde); font-weight: 700; }
+.painel-aba { background: var(--painel); border: 1px solid var(--borda); border-radius: 0 10px 10px 10px; padding: 20px; margin-bottom: 20px; }
+
+/* Tabelas */
+table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--borda); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-size: .71rem; text-transform: uppercase; letter-spacing: .02em; }
+tbody tr:hover td, tr:hover td { background: rgba(255,255,255,.02); }
+tr.recomendado td, tr.destaque td { background: rgba(22,199,154,.08) !important; }
+
+/* Botões */
+button {
+  padding: 10px 20px; border: none; border-radius: 8px;
+  background: var(--verde); color: #06251c; font-weight: 700; font-size: .88rem; cursor: pointer;
+  transition: filter .1s, transform .1s;
+}
+button:hover:not(:disabled) { filter: brightness(1.12); }
+button:active:not(:disabled) { transform: scale(.98); }
+button:disabled { opacity: .45; cursor: wait; }
+button.linha { padding: 6px 14px; font-size: .78rem; margin-right: 6px; margin-bottom: 4px; }
+button.sec { background: var(--painel2); color: var(--azul); border: 1px solid var(--azul); }
+button.perigo { background: var(--painel2); color: var(--vermelho); border: 1px solid var(--vermelho); }
+
+/* Badges de status */
+.badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.badge.ok, .badge.b-pref, .badge.aprovado { background: rgba(22,199,154,.15); color: var(--verde); border: 1px solid var(--verde); }
+.badge.b-aprov, .badge.info { background: rgba(79,125,249,.15); color: var(--azul); border: 1px solid var(--azul); }
+.badge.urg, .badge.b-obs, .badge.alerta-badge { background: rgba(240,161,58,.15); color: var(--laranja); border: 1px solid var(--laranja); }
+.badge.erro, .badge.b-crit, .badge.reprovado { background: rgba(224,82,96,.15); color: var(--vermelho); border: 1px solid var(--vermelho); }
+.tag-rec { color: var(--verde); font-weight: 700; }
+.score { font-weight: 700; color: var(--laranja); }
+
+/* Barra de progresso/score */
+.barra { background: var(--painel2); border-radius: 6px; height: 10px; width: 100px; overflow: hidden; display: inline-block; vertical-align: middle; }
+.barra > div { height: 100%; background: linear-gradient(90deg, var(--vermelho), var(--laranja), var(--verde)); }
+
+/* Blocos de texto/resultado */
+pre {
+  background: var(--painel2); border: 1px solid var(--borda); border-radius: 8px;
+  padding: 14px; white-space: pre-wrap; font-size: .85rem; font-family: inherit; line-height: 1.5;
+}
+.linha-r { padding: 8px 0; border-bottom: 1px solid var(--borda); font-size: .88rem; }
+.linha-r:last-child { border-bottom: none; }
+.linha-r b { color: var(--muted); font-weight: 600; display: block; font-size: .74rem; text-transform: uppercase; letter-spacing: .02em; margin-bottom: 2px; }
+.linha-r ul { margin: 4px 0 0 18px; }
+.resultado { margin-top: 0; }
+.decisao { font-size: 1.15rem; font-weight: 800; margin: 10px 0; }
+.d-renovar, .d-aprovar { color: var(--verde); }
+.d-renegociar, .d-aprovar_com_ressalvas { color: var(--laranja); }
+.d-novo_sourcing, .d-reprovar { color: var(--vermelho); }
+
+/* Alertas / avisos inline (substituem alert() nativo) */
+.alerta { color: var(--vermelho); font-size: .85rem; margin-top: 6px; }
+.oport { color: var(--verde); font-size: .85rem; margin-top: 6px; }
+.banner-erro {
+  background: rgba(224,82,96,.12); border: 1px solid var(--vermelho); color: #ffd9dc;
+  border-radius: 8px; padding: 10px 14px; font-size: .85rem; margin-top: 10px;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+}
+.banner-erro button.fechar {
+  background: none; border: none; color: #ffd9dc; font-size: 1rem; padding: 0 4px; cursor: pointer;
+}
+
+/* Loading */
+.loading, .loading-linha { color: var(--laranja); font-size: .8rem; }
+.loading::before, .loading-linha::before { content: "⏳ "; }
+
+/* Utilitários */
+.muted { color: var(--muted); }
+.mono { font-family: 'Cascadia Code', Consolas, monospace; }

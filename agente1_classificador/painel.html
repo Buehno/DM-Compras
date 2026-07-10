@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agente 1 — Classificador + Aprovação por Alçada | IAgentics + Desk Manager</title>
+<link rel="stylesheet" href="estilo.css">
+<style>
+  .campo-decisor { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  .campo-decisor input, .campo-decisor select {
+    background: var(--painel2); border: 1px solid var(--borda); border-radius: 6px;
+    color: var(--texto); padding: 8px 10px; font-size: .85rem;
+  }
+  .campo-decisor input[type=text] { flex: 1; min-width: 180px; }
+  .campo-decisor label { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--texto); }
+  .bloco-cfg h2 { margin-top: 24px; }
+  .bloco-cfg h2:first-child { margin-top: 0; }
+</style>
+</head>
+<body>
+  <h1><span class="icone">⚙️</span> Agente Classificador + Aprovação por Alçada</h1>
+  <div class="sub">Fases 1 e 2 — Requisição Inteligente + Aprovação por Alçada • IAgentics + Desk Manager</div>
+
+  <div class="abas">
+    <div class="aba ativa" onclick="aba(0)">Requisições</div>
+    <div class="aba" onclick="aba(1)">Configurações (Alçadas &amp; Compra Spot)</div>
+  </div>
+
+  <!-- ABA 0: REQUISIÇÕES -->
+  <div class="painel-aba" id="painel0">
+    <div class="card">
+      <h2>Requisições Abertas</h2>
+      <div class="fonte"><span class="vivo"></span>Tabela <b>ChamadosSuporte</b> — Desk Manager (atualizada em tempo real)</div>
+      <div class="barra-lote" style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+        <button class="sec" id="btn_selecionados" onclick="classificarLote(false)" disabled>Classificar selecionados (<span id="qtd_selecionados">0</span>)</button>
+        <button class="sec" onclick="classificarLote(true)">Classificar todos abertos</button>
+        <div class="loading-linha" id="load_lote" style="display:none">classificando lote...</div>
+      </div>
+      <table id="tbl_chamados">
+        <tr><th><input type="checkbox" id="chk_todos" onchange="marcarTodos(this.checked)"></th><th>Chave</th><th>Item</th><th>Qtd</th><th>Urgência</th><th>Valor estimado</th><th>Centro de custo</th><th>Solicitante</th><th>Status</th><th></th></tr>
+      </table>
+    </div>
+
+    <div id="resultados"></div>
+  </div>
+
+  <!-- ABA 1: CONFIGURAÇÕES -->
+  <div class="painel-aba bloco-cfg" id="painel1" style="display:none">
+    <h2>Alçadas de Aprovação</h2>
+    <div class="fonte">Níveis de aprovação por valor — escalonamento Comprador → Gestor da Área → Diretor → VP/Comitê, usado logo após a classificação da requisição.</div>
+    <table id="tbl_alcadas_cfg"><tr><th>Nível</th><th>Perfil</th><th>Limite (R$)</th><th>Sem limite superior</th><th></th></tr></table>
+    <button class="sec" onclick="adicionarLinhaAlcada()" style="margin-top:10px">+ Adicionar nível</button>
+
+    <h2>Regras de Compra Spot</h2>
+    <div class="fonte">Requisições dentro destes critérios são sinalizadas como elegíveis para compra rápida (fast-track), sem o fluxo completo de cotação.</div>
+    <div class="campo-decisor">
+      <label><input type="checkbox" id="cfg_spot_ativo"> Ativo</label>
+      <input type="number" id="cfg_spot_limite" placeholder="Limite de valor em R$" step="0.01" style="width:180px">
+      <select id="cfg_spot_urgencia">
+        <option value="baixa">Urgência mínima: baixa</option>
+        <option value="media">Urgência mínima: média</option>
+        <option value="alta">Urgência mínima: alta</option>
+        <option value="critica">Urgência mínima: crítica</option>
+      </select>
+    </div>
+    <div class="muted" style="margin-top:12px;font-size:.8rem">Categorias elegíveis para compra spot:</div>
+    <div id="cfg_spot_categorias" style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem"></div>
+
+    <div style="margin-top:22px">
+      <button onclick="salvarConfig()">Salvar Configurações</button>
+      <span id="cfg_status" class="muted" style="margin-left:10px"></span>
+    </div>
+  </div>
+
+<script>
+function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+function moeda(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', {minimumFractionDigits: 2}); }
+
+function aba(n) {
+  document.querySelectorAll('.abas .aba').forEach((a, i) => a.classList.toggle('ativa', i === n));
+  document.getElementById('painel0').style.display = n === 0 ? 'block' : 'none';
+  document.getElementById('painel1').style.display = n === 1 ? 'block' : 'none';
+  if (n === 1) carregarConfig();
+}
+
+function badgeStatus(status) {
+  const s = (status || '').toLowerCase();
+  if (s.includes('aprovado') && !s.includes('reprovado')) return `<span class="badge aprovado">${esc(status)}</span>`;
+  if (s.includes('reprovado') || s.includes('devolvido')) return `<span class="badge reprovado">${esc(status)}</span>`;
+  if (s.includes('aguardando')) return `<span class="badge urg">${esc(status)}</span>`;
+  return `<span class="badge urg">${esc(status || 'Aberto')}</span>`;
+}
+
+function mostrarErro(container, mensagem) {
+  const id = 'erro_' + Math.random().toString(36).slice(2);
+  container.insertAdjacentHTML('beforeend', `
+    <div class="banner-erro" id="${id}">
+      <span>⚠ ${esc(mensagem)}</span>
+      <button class="fechar" onclick="document.getElementById('${id}').remove()">✕</button>
+    </div>`);
+}
+
+async function carregarChamados() {
+  const data = await (await fetch('api/tabela/chamados')).json();
+  const tbl = document.getElementById('tbl_chamados');
+  tbl.innerHTML = `<tr><th><input type="checkbox" id="chk_todos" onchange="marcarTodos(this.checked)"></th><th>Chave</th><th>Item</th><th>Qtd</th><th>Urgência</th><th>Valor estimado</th><th>Centro de custo</th><th>Solicitante</th><th>Status</th><th></th></tr>` +
+    data.linhas.map(c => `
+      <tr id="linha_${esc(c.chave)}">
+        <td><input type="checkbox" class="chk_item" value="${esc(c.chave)}" onchange="atualizarContagemSelecionados()"></td>
+        <td>${esc(c.chave)}</td>
+        <td>${esc(c.item)}</td>
+        <td>${esc(c.quantidade)}</td>
+        <td>${esc(c.urgencia)}</td>
+        <td>${moeda(c.valor_estimado)}</td>
+        <td>${esc(c.centro_custo)}</td>
+        <td>${esc(c.solicitante)}</td>
+        <td>${badgeStatus(c.status)}</td>
+        <td>
+          <button class="linha" onclick="classificar('${esc(c.chave)}')" id="btn_${esc(c.chave)}">Classificar</button>
+          <div class="loading-linha" id="load_${esc(c.chave)}" style="display:none">analisando...</div>
+        </td>
+      </tr>`).join('');
+  atualizarContagemSelecionados();
+}
+carregarChamados();
+
+function marcarTodos(marcado) {
+  document.querySelectorAll('.chk_item').forEach(chk => chk.checked = marcado);
+  atualizarContagemSelecionados();
+}
+
+function atualizarContagemSelecionados() {
+  const n = document.querySelectorAll('.chk_item:checked').length;
+  document.getElementById('qtd_selecionados').textContent = n;
+  document.getElementById('btn_selecionados').disabled = n === 0;
+}
+
+async function classificarLote(todosAbertos) {
+  const chaves = todosAbertos ? [] : [...document.querySelectorAll('.chk_item:checked')].map(chk => chk.value);
+  if (!todosAbertos && chaves.length === 0) return;
+
+  const load = document.getElementById('load_lote');
+  const btns = document.querySelectorAll('.barra-lote button');
+  btns.forEach(b => b.disabled = true);
+  load.style.display = 'block';
+
+  try {
+    const resp = await fetch('api/classificar/lote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamado_chaves: chaves }),
+    });
+    const data = await resp.json();
+    if (data.erro) { mostrarErro(document.getElementById('resultados'), data.erro); return; }
+    for (const item of data.resultados) {
+      if (item.erro) { mostrarErro(document.getElementById('resultados'), `${item.chamado_chave}: ${item.erro}`); continue; }
+      render(item.chamado_chave, item);
+    }
+    await carregarChamados();
+  } catch (e) {
+    mostrarErro(document.getElementById('resultados'), 'Erro ao chamar o agente: ' + e.message);
+  } finally {
+    load.style.display = 'none'; btns.forEach(b => b.disabled = false);
+    atualizarContagemSelecionados();
+  }
+}
+
+async function classificar(chave) {
+  const btn = document.getElementById('btn_' + chave);
+  const load = document.getElementById('load_' + chave);
+  btn.disabled = true; btn.style.display = 'none'; load.style.display = 'block';
+
+  try {
+    const resp = await fetch('api/classificar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamado_chave: chave }),
+    });
+    const data = await resp.json();
+    if (data.erro) { mostrarErro(document.getElementById('resultados'), data.erro); return; }
+    render(chave, data);
+    await carregarChamados();
+  } catch (e) {
+    mostrarErro(document.getElementById('resultados'), 'Erro ao chamar o agente: ' + e.message);
+  } finally {
+    load.style.display = 'none'; btn.style.display = 'inline-block'; btn.disabled = false;
+  }
+}
+
+function render(chave, data) {
+  const c = data.classificacao;
+  const a = data.analise_alcada;
+  let statusBadge;
+  if (!c.requisicao_valida) {
+    statusBadge = '<span class="badge erro">✕ INVÁLIDA — devolvida ao solicitante</span>';
+  } else {
+    statusBadge = '<span class="badge urg">⏳ AGUARDANDO APROVAÇÃO POR ALÇADA</span>';
+  }
+
+  let html = `
+    <h2 style="color:var(--azul);font-size:1rem">Resultado — Chamado ${esc(chave)}</h2>
+    <div class="linha-r">${statusBadge}</div>`;
+  if (!c.requisicao_valida) {
+    html += `<div class="linha-r"><b>Motivo</b>${esc(c.motivo_invalidez)}</div>`;
+  }
+  html += `
+    <div class="linha-r"><b>Categoria</b>${esc(c.categoria)} / ${esc(c.subcategoria)}</div>
+    <div class="linha-r"><b>Urgência avaliada</b><span class="badge urg">${esc(c.urgencia_avaliada.toUpperCase())}</span></div>
+    <div class="linha-r"><b>Comprador sugerido</b>${esc(c.comprador_sugerido)}</div>
+    <div class="linha-r"><b>Fornecedores sugeridos</b><ul>${c.fornecedores_sugeridos.map(f => '<li>' + esc(f) + '</li>').join('')}</ul></div>`;
+  if (c.perguntas_pendentes.length) {
+    html += `<div class="linha-r"><b>Pendências para o comprador</b><ul>${c.perguntas_pendentes.map(p => '<li>' + esc(p) + '</li>').join('')}</ul></div>`;
+  }
+  html += `<div class="linha-r"><b>Resumo para o comprador</b>${esc(c.resumo_para_comprador)}</div>`;
+  if (c.requisicao_valida && data.elegivel_compra_spot) {
+    html += `<div class="linha-r"><b>Compra Spot</b><span class="badge info">⚡ elegível para compra spot (fast-track)</span></div>`;
+  }
+  if (data.acao_desk_manager) {
+    html += `<div class="linha-r"><b>Ação no Desk Manager</b>${esc(data.acao_desk_manager)}</div>`;
+  }
+
+  if (c.requisicao_valida && a) {
+    const rotulo = { aprovar: 'RECOMENDA APROVAR', aprovar_com_ressalvas: 'APROVAR COM RESSALVAS', reprovar: 'RECOMENDA REPROVAR' };
+    html += `
+      <div class="linha-r"><b>Valor estimado</b>${moeda(data.chamado.valor_estimado)}</div>
+      <div class="linha-r"><b>Dentro da alçada do comprador?</b>${a.dentro_alcada ? '<span class="badge ok">SIM</span>' : '<span class="badge urg">NÃO — precisa escalar</span>'}</div>
+      <div class="linha-r"><b>Nível de aprovação necessário</b>${esc(a.nivel_aprovacao_necessario)}</div>
+      ${a.cadeia_escalonamento.length ? `<div class="linha-r"><b>Cadeia de escalonamento</b>${a.cadeia_escalonamento.map(esc).join(' → ')}</div>` : ''}
+      <div class="linha-r"><b>Recomendação da IA</b><span class="decisao d-${a.recomendacao}">${rotulo[a.recomendacao]}</span></div>
+      <div class="linha-r"><b>Justificativa</b>${esc(a.justificativa)}</div>
+      ${a.condicoes_sugeridas.length ? `<div class="linha-r"><b>Condições sugeridas</b><ul>${a.condicoes_sugeridas.map(x => '<li>' + esc(x) + '</li>').join('')}</ul></div>` : ''}
+      ${a.riscos.length ? `<div class="linha-r"><b>Riscos</b>${a.riscos.map(r => `<div class="alerta">⚠ ${esc(r)}</div>`).join('')}</div>` : ''}
+      <div class="campo-decisor">
+        <input type="text" placeholder="Nome do aprovador" id="decisor_${chave}">
+        <button onclick="decidir('${chave}', 'aprovado')">✓ Aprovar</button>
+        <button class="perigo" onclick="decidir('${chave}', 'reprovado')">✕ Reprovar</button>
+      </div>
+      <div id="pos_decisao_${chave}"></div>`;
+  }
+
+  const id = 'resultado_' + chave;
+  const bloco = `<div id="${id}" class="card resultado">${html}</div>`;
+  const existente = document.getElementById(id);
+  if (existente) existente.outerHTML = bloco;
+  else document.getElementById('resultados').insertAdjacentHTML('afterbegin', bloco);
+}
+
+async function decidir(chave, decisao) {
+  const decisor = document.getElementById('decisor_' + chave).value || 'Aprovador não identificado';
+  try {
+    const resp = await fetch('api/aprovacao/decidir', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamado_chave: chave, decisao, decisor }),
+    });
+    const data = await resp.json();
+    if (data.erro) { mostrarErro(document.getElementById('pos_decisao_' + chave), data.erro); return; }
+    document.getElementById('pos_decisao_' + chave).innerHTML =
+      `<div class="linha-r"><b>Decisão registrada</b>${badgeStatus(data.status)} por ${esc(decisor)} no chamado do Desk Manager.</div>`;
+    await carregarChamados();
+  } catch (e) {
+    mostrarErro(document.getElementById('pos_decisao_' + chave), 'Erro: ' + e.message);
+  }
+}
+
+// ---------- ABA 1: CONFIGURAÇÕES ----------
+let CATEGORIAS_CFG = [];
+
+async function carregarConfig() {
+  const [cfg, cats] = await Promise.all([
+    (await fetch('api/config')).json(),
+    (await fetch('api/categorias')).json(),
+  ]);
+  CATEGORIAS_CFG = cats.categorias;
+
+  renderAlcadasCfg(cfg.alcadas);
+
+  document.getElementById('cfg_spot_ativo').checked = !!cfg.compra_spot.ativo;
+  document.getElementById('cfg_spot_limite').value = cfg.compra_spot.limite_valor;
+  document.getElementById('cfg_spot_urgencia').value = cfg.compra_spot.urgencia_minima;
+
+  const permitidas = new Set(cfg.compra_spot.categorias_permitidas || []);
+  document.getElementById('cfg_spot_categorias').innerHTML = CATEGORIAS_CFG.map(c =>
+    `<label><input type="checkbox" class="chk_cat_spot" value="${esc(c)}" ${permitidas.has(c) ? 'checked' : ''}> ${esc(c)}</label>`
+  ).join('');
+}
+
+function linhaAlcadaHtml(a) {
+  return `
+    <tr>
+      <td><input type="number" class="alc_nivel" value="${a.nivel}" style="width:60px"></td>
+      <td><input type="text" class="alc_perfil" value="${esc(a.perfil)}"></td>
+      <td><input type="number" class="alc_limite" value="${a.limite ?? ''}" step="0.01" ${a.sem_limite ? 'disabled' : ''} style="width:140px"></td>
+      <td style="text-align:center"><input type="checkbox" class="alc_sem_limite" ${a.sem_limite ? 'checked' : ''} onchange="this.closest('tr').querySelector('.alc_limite').disabled=this.checked"></td>
+      <td><button class="linha perigo" onclick="this.closest('tr').remove()">Remover</button></td>
+    </tr>`;
+}
+
+function renderAlcadasCfg(alcadas) {
+  document.getElementById('tbl_alcadas_cfg').innerHTML =
+    `<tr><th>Nível</th><th>Perfil</th><th>Limite (R$)</th><th>Sem limite superior</th><th></th></tr>` +
+    alcadas.map(linhaAlcadaHtml).join('');
+}
+
+function adicionarLinhaAlcada() {
+  const tbl = document.getElementById('tbl_alcadas_cfg');
+  const proximoNivel = tbl.rows.length; // cabeçalho conta como linha 0
+  tbl.insertAdjacentHTML('beforeend', linhaAlcadaHtml({ nivel: proximoNivel, perfil: '', limite: 0, sem_limite: false }));
+}
+
+async function salvarConfig() {
+  const alcadas = [...document.querySelectorAll('#tbl_alcadas_cfg tr')].slice(1).map(tr => {
+    const semLimite = tr.querySelector('.alc_sem_limite').checked;
+    return {
+      nivel: Number(tr.querySelector('.alc_nivel').value),
+      perfil: tr.querySelector('.alc_perfil').value,
+      sem_limite: semLimite,
+      limite: semLimite ? null : Number(tr.querySelector('.alc_limite').value),
+    };
+  });
+
+  const categorias_permitidas = [...document.querySelectorAll('.chk_cat_spot:checked')].map(c => c.value);
+
+  const config = {
+    alcadas,
+    compra_spot: {
+      ativo: document.getElementById('cfg_spot_ativo').checked,
+      limite_valor: Number(document.getElementById('cfg_spot_limite').value),
+      urgencia_minima: document.getElementById('cfg_spot_urgencia').value,
+      categorias_permitidas,
+    },
+  };
+
+  const status = document.getElementById('cfg_status');
+  status.textContent = 'salvando...';
+  try {
+    const resp = await fetch('api/config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config),
+    });
+    const data = await resp.json();
+    if (data.erro) { status.textContent = 'Erro: ' + data.erro; return; }
+    status.textContent = 'Configurações salvas.';
+    setTimeout(() => { status.textContent = ''; }, 3000);
+  } catch (e) {
+    status.textContent = 'Erro: ' + e.message;
+  }
+}
+</script>
+</body>
+</html>

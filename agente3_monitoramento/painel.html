@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agente 3 — Monitoramento + Score de Fornecedores | IAgentics + Desk Manager</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <h1><span class="icone">📈</span> Agente de Monitoramento IA + Score Automático</h1>
+  <div class="sub">Fase 3 — Gestão de Fornecedores e Contratos • IAgentics + Desk Manager</div>
+
+  <div class="abas">
+    <div class="aba ativa" onclick="aba(0)">Score Automático</div>
+    <div class="aba" onclick="aba(1)">Spend Analysis</div>
+    <div class="aba" onclick="aba(2)">Renovar Contrato?</div>
+  </div>
+
+  <!-- SCORE -->
+  <div class="painel-aba" id="painel0">
+    <div class="cabecalho-tabela" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <span class="fonte"><span class="vivo"></span>Tabela <b>OcorrenciasFornecedor</b> — Desk Manager</span>
+      <button id="btn_sc" onclick="calcScore()">Calcular Ranking</button>
+    </div>
+    <table id="tbl_ocorrencias"><tr><th>Fornecedor</th><th>Entregas</th><th>No prazo</th><th>Atraso máx.</th><th>Ocorr. qualidade</th><th>NPS</th></tr></table>
+    <div class="loading" id="load_sc" style="display:none">Calculando scores por dados reais...</div>
+    <div id="sc_out"></div>
+  </div>
+
+  <!-- SPEND -->
+  <div class="painel-aba" id="painel1" style="display:none">
+    <div class="cabecalho-tabela" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <span class="fonte"><span class="vivo"></span>Tabela <b>PedidosCompra</b> — Desk Manager</span>
+      <button id="btn_sp" onclick="calcSpend()">Gerar Spend Analysis</button>
+    </div>
+    <table id="tbl_pedidos"><tr><th>Pedido</th><th>Data</th><th>Categoria</th><th>Fornecedor</th><th>Valor</th></tr></table>
+    <div class="loading" id="load_sp" style="display:none">Analisando gastos, TCO e ranking...</div>
+    <div id="sp_out"></div>
+  </div>
+
+  <!-- RENOVAÇÃO -->
+  <div class="painel-aba" id="painel2" style="display:none">
+    <div class="fonte"><span class="vivo"></span>Tabela <b>GestaoContratos</b> — Desk Manager</div>
+    <table id="tbl_contratos"><tr><th>Chamado</th><th>Fornecedor</th><th>Objeto</th><th>Vencimento</th><th>Valor anual</th><th></th></tr></table>
+    <div class="loading" id="load_rn" style="display:none">Avaliando renovar × renegociar × novo sourcing...</div>
+    <div id="rn_out"></div>
+  </div>
+
+<script>
+function aba(n) {
+  document.querySelectorAll('.aba').forEach((a, i) => a.classList.toggle('ativa', i === n));
+  for (let i = 0; i < 3; i++) document.getElementById('painel' + i).style.display = i === n ? 'block' : 'none';
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+function badge(c) {
+  const map = { preferencial: 'b-pref', aprovado: 'b-aprov', em_observacao: 'b-obs', critico: 'b-crit' };
+  return `<span class="badge ${map[c] || 'b-aprov'}">${esc(c.replace('_', ' ').toUpperCase())}</span>`;
+}
+function tend(t) { return { melhorando: '↗', estavel: '→', piorando: '↘' }[t] || ''; }
+function moeda(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', {minimumFractionDigits: 2}); }
+
+function mostrarErro(container, mensagem) {
+  const id = 'erro_' + Math.random().toString(36).slice(2);
+  container.insertAdjacentHTML('beforeend', `
+    <div class="banner-erro" id="${id}">
+      <span>⚠ ${esc(mensagem)}</span>
+      <button class="fechar" onclick="document.getElementById('${id}').remove()">✕</button>
+    </div>`);
+}
+
+async function carregarTabelas() {
+  const oc = await (await fetch('api/tabela/ocorrencias')).json();
+  document.getElementById('tbl_ocorrencias').innerHTML = `
+    <tr><th>Fornecedor</th><th>Entregas</th><th>No prazo</th><th>Atraso máx.</th><th>Ocorr. qualidade</th><th>NPS</th></tr>
+    ${oc.linhas.map(o => `<tr><td><b>${esc(o.fornecedor)}</b></td><td>${o.entregas}</td>
+      <td>${o.no_prazo} (${(o.no_prazo / o.entregas * 100).toFixed(0)}%)</td>
+      <td>${o.atrasos_dias_max}d</td><td>${o.ocorrencias_qualidade}</td><td>${o.nps_interno}</td></tr>`).join('')}`;
+
+  const pd = await (await fetch('api/tabela/pedidos')).json();
+  document.getElementById('tbl_pedidos').innerHTML = `
+    <tr><th>Pedido</th><th>Data</th><th>Categoria</th><th>Fornecedor</th><th>Valor</th></tr>
+    ${pd.linhas.map(p => `<tr><td>${esc(p.pedido)}</td><td>${esc(p.data)}</td><td>${esc(p.categoria)}</td>
+      <td>${esc(p.fornecedor)}</td><td>${moeda(p.valor)}</td></tr>`).join('')}`;
+
+  const ct = await (await fetch('api/tabela/contratos')).json();
+  document.getElementById('tbl_contratos').innerHTML = `
+    <tr><th>Chamado</th><th>Fornecedor</th><th>Objeto</th><th>Vencimento</th><th>Valor anual</th><th></th></tr>
+    ${ct.linhas.map(c => `<tr><td>${esc(c.chamado_chave)}</td><td>${esc(c.fornecedor)}</td>
+      <td>${esc(c.objeto)}</td><td>${esc(c.vencimento)}</td><td>${moeda(c.valor_anual)}</td>
+      <td><button class="linha" onclick="analisarRenovacao('${esc(c.chamado_chave)}')">Analisar Renovação</button></td></tr>`).join('')}`;
+}
+carregarTabelas();
+
+async function post(url, body, btnId, loadId) {
+  const btn = btnId && document.getElementById(btnId), load = document.getElementById(loadId);
+  if (btn) btn.disabled = true;
+  load.style.display = 'block';
+  try {
+    const resp = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    return await resp.json();
+  } finally { if (btn) btn.disabled = false; load.style.display = 'none'; }
+}
+
+// ---------- SCORE ----------
+async function calcScore() {
+  const data = await post('/api/score', {}, 'btn_sc', 'load_sc');
+  if (data.erro) { mostrarErro(document.getElementById('sc_out'), data.erro); return; }
+  const linhas = data.ranking
+    .sort((a, b) => b.score_geral - a.score_geral)
+    .map((f, i) => `
+      <tr>
+        <td>${i + 1}º</td>
+        <td><b>${esc(f.fornecedor)}</b> ${tend(f.tendencia)}</td>
+        <td><span class="barra"><div style="width:${f.score_geral}%"></div></span> <b>${f.score_geral.toFixed(0)}</b></td>
+        <td>${f.score_sla_entrega.toFixed(0)}</td>
+        <td>${f.score_qualidade.toFixed(0)}</td>
+        <td>${f.score_prazo.toFixed(0)}</td>
+        <td>${badge(f.classificacao)}</td>
+        <td>${esc(f.acao_recomendada)}</td>
+      </tr>`).join('');
+  document.getElementById('sc_out').innerHTML = `
+    <h3>Ranking Atual (tempo real)</h3>
+    <table>
+      <tr><th>#</th><th>Fornecedor</th><th>Score Geral</th><th>SLA</th><th>Qualid.</th><th>Prazo</th><th>Classif.</th><th>Ação</th></tr>
+      ${linhas}
+    </table>
+    <h3>Resumo executivo</h3><pre>${esc(data.resumo_executivo)}</pre>`;
+}
+
+// ---------- SPEND ----------
+async function calcSpend() {
+  const data = await post('/api/spend-analysis', {}, 'btn_sp', 'load_sp');
+  if (data.erro) { mostrarErro(document.getElementById('sp_out'), data.erro); return; }
+  const cat = data.por_categoria.map(c => `
+    <tr><td>${esc(c.categoria)}</td>
+      <td>${moeda(c.valor)}</td>
+      <td><span class="barra"><div style="width:${Math.min(c.percentual, 100)}%"></div></span> ${c.percentual.toFixed(1)}%</td></tr>`).join('');
+  const top = data.top_fornecedores.map(f => `
+    <tr><td>${esc(f.fornecedor)}</td><td>${moeda(f.valor)}</td></tr>`).join('');
+  document.getElementById('sp_out').innerHTML = `
+    <h3>Gasto total do período: ${moeda(data.gasto_total_periodo)}</h3>
+    <h3>Por categoria</h3><table><tr><th>Categoria</th><th>Valor</th><th>%</th></tr>${cat}</table>
+    <h3>Top fornecedores</h3><table><tr><th>Fornecedor</th><th>Valor</th></tr>${top}</table>
+    <h3>Oportunidades de economia</h3>${data.oportunidades_economia.map(o => `<div class="oport">✓ ${esc(o)}</div>`).join('')}
+    <h3>Riscos</h3>${data.riscos_identificados.map(r => `<div class="alerta">⚠ ${esc(r)}</div>`).join('')}
+    <h3>Relatório executivo</h3><pre>${esc(data.relatorio_executivo)}</pre>`;
+}
+
+// ---------- RENOVAÇÃO ----------
+async function analisarRenovacao(chamadoChave) {
+  const data = await post('/api/renovacao', { chamado_chave: chamadoChave }, null, 'load_rn');
+  if (data.erro) { mostrarErro(document.getElementById('rn_out'), data.erro); return; }
+  const a = data.analise;
+  const rotulo = { renovar: 'RENOVAR', renegociar: 'RENEGOCIAR', novo_sourcing: 'NOVO SOURCING (reinicia ciclo)' };
+  document.getElementById('rn_out').innerHTML = `
+    <h3>${esc(data.contrato.fornecedor)} — ${esc(data.contrato.objeto)}</h3>
+    <div class="decisao d-${a.decisao}">Decisão: ${rotulo[a.decisao]}</div>
+    <h3>Justificativa</h3><pre>${esc(a.justificativa)}</pre>
+    ${a.pontos_renegociacao.length ? '<h3>Pontos a renegociar</h3><pre>' + a.pontos_renegociacao.map(esc).join('\n') + '</pre>' : ''}
+    ${a.riscos_da_troca.length ? '<h3>Riscos da troca</h3>' + a.riscos_da_troca.map(r => `<div class="alerta">⚠ ${esc(r)}</div>`).join('') : ''}
+    <h3>Prazo recomendado para ação</h3><pre>${esc(a.prazo_recomendado_para_acao)}</pre>
+    ${data.acao_desk_manager ? `<pre>Desk Manager: ${esc(data.acao_desk_manager)}</pre>` : ''}`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agente 2 — Cotação RFQ + Mapa Comparativo | IAgentics + Desk Manager</title>
+<link rel="stylesheet" href="estilo.css">
+<style>
+  .aviso-vazio { color: var(--muted); font-size: .85rem; padding: 14px 0; font-style: italic; }
+</style>
+</head>
+<body>
+  <h1><span class="icone">📋</span> Agente de Cotação RFQ + Mapa Comparativo</h1>
+  <div class="sub">Fase 3 — Cotação Automatizada • IAgentics + Desk Manager</div>
+
+  <div class="abas">
+    <div class="aba ativa" onclick="aba(0)">1 — Gerar RFQ</div>
+    <div class="aba" onclick="aba(1)">2 — Mapa Comparativo</div>
+  </div>
+
+  <!-- ABA 0: RFQ -->
+  <div class="painel-aba" id="painel0">
+    <div class="fonte"><span class="vivo"></span>Requisições <b>Aprovadas</b> pelo Agente 1 (Aprovação por Alçada), aguardando cotação</div>
+    <table id="tbl_chamados_rfq"><tr><th>Chave</th><th>Item</th><th>Qtd</th><th>Centro de custo</th><th></th></tr></table>
+  </div>
+
+  <!-- ABA 1: MAPA -->
+  <div class="painel-aba" id="painel1" style="display:none">
+    <div class="fonte"><span class="vivo"></span>Requisições <b>Aprovadas</b> com propostas recebidas</div>
+    <table id="tbl_chamados_mapa"><tr><th>Chave</th><th>Item</th><th>Qtd</th><th>Centro de custo</th><th></th></tr></table>
+  </div>
+
+  <div id="resultados"></div>
+
+<script>
+let CHAMADOS = [];
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+function moeda(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', {minimumFractionDigits: 2}); }
+
+function aba(n) {
+  document.querySelectorAll('.aba').forEach((a, i) => a.classList.toggle('ativa', i === n));
+  for (let i = 0; i < 2; i++) document.getElementById('painel' + i).style.display = i === n ? 'block' : 'none';
+}
+
+function mostrarErro(container, mensagem) {
+  const id = 'erro_' + Math.random().toString(36).slice(2);
+  container.insertAdjacentHTML('beforeend', `
+    <div class="banner-erro" id="${id}">
+      <span>⚠ ${esc(mensagem)}</span>
+      <button class="fechar" onclick="document.getElementById('${id}').remove()">✕</button>
+    </div>`);
+}
+
+async function carregarTudo() {
+  const data = await (await fetch('api/tabela/chamados')).json();
+  CHAMADOS = data.linhas;
+  renderTabelaRFQ();
+  renderTabelaMapa();
+}
+carregarTudo();
+
+function inserirResultado(chave, html) {
+  const id = 'resultado_' + chave;
+  const existente = document.getElementById(id);
+  const bloco = `<div id="${id}" class="card resultado">${html}</div>`;
+  if (existente) existente.outerHTML = bloco;
+  else document.getElementById('resultados').insertAdjacentHTML('afterbegin', bloco);
+}
+
+// ---------- ABA 0: RFQ ----------
+function renderTabelaRFQ() {
+  const aprovados = CHAMADOS.filter(c => c.status === 'Aprovado');
+  const tbl = document.getElementById('tbl_chamados_rfq');
+  if (!aprovados.length) {
+    tbl.innerHTML = `<tr><td class="aviso-vazio">Nenhuma requisição aprovada ainda. Conclua a Aprovação por Alçada no Agente 1.</td></tr>`;
+    return;
+  }
+  tbl.innerHTML = `<tr><th>Chave</th><th>Item</th><th>Qtd</th><th>Centro de custo</th><th></th></tr>` +
+    aprovados.map(c => `
+      <tr>
+        <td>${esc(c.chave)}</td><td>${esc(c.item)}</td><td>${esc(c.quantidade)}</td><td>${esc(c.centro_custo)}</td>
+        <td>
+          <button class="linha" onclick="gerarRFQ('${esc(c.chave)}')" id="btn_rfq_${esc(c.chave)}">Gerar RFQ</button>
+          <div class="loading-linha" id="load_rfq_${esc(c.chave)}" style="display:none">gerando RFQ...</div>
+        </td>
+      </tr>`).join('');
+}
+
+async function gerarRFQ(chave) {
+  const btn = document.getElementById('btn_rfq_' + chave), load = document.getElementById('load_rfq_' + chave);
+  btn.disabled = true; load.style.display = 'block';
+  try {
+    const resp = await fetch('api/rfq/gerar', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamado_chave: chave }),
+    });
+    const data = await resp.json();
+    if (data.erro) { mostrarErro(document.getElementById('resultados'), data.erro); return; }
+    const r = data.rfq;
+    inserirResultado(chave, `
+      <h2 style="color:var(--azul);font-size:1rem">RFQ gerada — Chamado ${esc(chave)} (${esc(data.chamado.item)})</h2>
+      <h3>Assunto</h3><pre>${esc(r.assunto_email)}</pre>
+      <h3>Corpo do e-mail (RFQ)</h3><pre>${esc(r.corpo_email)}</pre>
+      <h3>Itens da cotação</h3>
+      <table><tr><th>Item</th><th>Qtd</th><th>Especificação</th></tr>
+        ${r.itens_cotacao.map(i => `<tr><td>${esc(i.item)}</td><td>${esc(i.quantidade)}</td><td>${esc(i.especificacao)}</td></tr>`).join('')}
+      </table>
+      <h3>Prazo de resposta sugerido</h3><pre>${esc(r.prazo_resposta_sugerido)}</pre>
+      <h3>Critérios de avaliação</h3><pre>${r.criterios_avaliacao.map(esc).join('\n')}</pre>`);
+  } catch (e) {
+    mostrarErro(document.getElementById('resultados'), 'Erro: ' + e.message);
+  } finally { btn.disabled = false; load.style.display = 'none'; }
+}
+
+// ---------- ABA 1: MAPA ----------
+function renderTabelaMapa() {
+  const aprovados = CHAMADOS.filter(c => c.status === 'Aprovado');
+  const tbl = document.getElementById('tbl_chamados_mapa');
+  if (!aprovados.length) {
+    tbl.innerHTML = `<tr><td class="aviso-vazio">Nenhuma requisição aprovada ainda. Conclua a Aprovação por Alçada no Agente 1.</td></tr>`;
+    return;
+  }
+  tbl.innerHTML = `<tr><th>Chave</th><th>Item</th><th>Qtd</th><th>Centro de custo</th><th></th></tr>` +
+    aprovados.map(c => `
+      <tr>
+        <td>${esc(c.chave)}</td><td>${esc(c.item)}</td><td>${esc(c.quantidade)}</td><td>${esc(c.centro_custo)}</td>
+        <td>
+          <button class="linha sec" onclick="gerarMapa('${esc(c.chave)}')" id="btn_mapa_${esc(c.chave)}">Gerar Mapa Comparativo</button>
+          <div class="loading-linha" id="load_mapa_${esc(c.chave)}" style="display:none">calculando mapa...</div>
+        </td>
+      </tr>`).join('');
+}
+
+async function gerarMapa(chave) {
+  const btn = document.getElementById('btn_mapa_' + chave), load = document.getElementById('load_mapa_' + chave);
+  btn.disabled = true; load.style.display = 'block';
+  try {
+    const resp = await fetch('api/rfq/comparar', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamado_chave: chave }),
+    });
+    const data = await resp.json();
+    if (data.erro) { mostrarErro(document.getElementById('resultados'), data.erro); return; }
+    const m = data.mapa;
+    const linhas = m.propostas_padronizadas
+      .sort((a, b) => b.score - a.score)
+      .map(p => `
+        <tr class="${p.fornecedor === m.fornecedor_recomendado ? 'recomendado' : ''}">
+          <td>${esc(p.fornecedor)} ${p.fornecedor === m.fornecedor_recomendado ? '<span class="tag-rec">★ recomendado</span>' : ''}</td>
+          <td>${moeda(p.preco_total)}</td>
+          <td>${p.prazo_entrega_dias}d</td>
+          <td>${moeda(p.tco_estimado)}</td>
+          <td class="score">${p.score.toFixed(0)}</td>
+          <td>${esc(p.condicao_pagamento)}</td>
+        </tr>`).join('');
+    inserirResultado(chave, `
+      <h2 style="color:var(--azul);font-size:1rem">Mapa Comparativo IA — Chamado ${esc(chave)} (${esc(data.chamado.item)})</h2>
+      <table>
+        <tr><th>Fornecedor</th><th>Preço</th><th>Prazo</th><th>TCO</th><th>Score</th><th>Pagamento</th></tr>
+        ${linhas}
+      </table>
+      <h3>Justificativa da recomendação</h3>
+      <pre>${esc(m.justificativa_recomendacao)}</pre>
+      ${m.alertas.length ? '<h3>Alertas</h3>' + m.alertas.map(a => `<div class="alerta">⚠ ${esc(a)}</div>`).join('') : ''}
+      ${data.acao_desk_manager ? `<pre>Desk Manager: ${esc(data.acao_desk_manager)}</pre>` : ''}`);
+  } catch (e) {
+    mostrarErro(document.getElementById('resultados'), 'Erro: ' + e.message);
+  } finally { btn.disabled = false; load.style.display = 'none'; }
+}
+</script>
+</body>
+</html>

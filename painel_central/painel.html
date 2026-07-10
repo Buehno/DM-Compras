@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Painel Central — IAgentics + Desk Manager</title>
+<link rel="stylesheet" href="/estilo.css">
+<style>
+  .frame-wrap { display: none; }
+  .frame-wrap.ativo { display: block; }
+  .frame-wrap iframe { width: 100%; height: 82vh; border: none; border-radius: 0 10px 10px 10px; background: var(--painel); display: block; }
+</style>
+</head>
+<body>
+  <h1><span class="icone">🖥️</span> Painel Central — IAgentics + Desk Manager</h1>
+  <div class="sub">Os 3 agentes em uma única tela — cada um na sua própria aba, sem abrir localhost separado</div>
+
+  <div class="abas" id="abas_agentes"></div>
+  <div id="frames"></div>
+
+<script>
+let AGENTES = [];
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+
+async function init() {
+  const data = await (await fetch('/api/agentes')).json();
+  AGENTES = data.agentes;
+  document.getElementById('abas_agentes').innerHTML = AGENTES.map((a, i) =>
+    `<div class="aba ${i === 0 ? 'ativa' : ''}" onclick="abrirAba(${i})">${esc(a.nome)}</div>`).join('');
+  document.getElementById('frames').innerHTML = AGENTES.map((a, i) =>
+    `<div class="frame-wrap ${i === 0 ? 'ativo' : ''}" id="frame_${a.id}"></div>`).join('');
+  abrirAba(0);
+}
+
+function abrirAba(i) {
+  document.querySelectorAll('#abas_agentes .aba').forEach((el, idx) => el.classList.toggle('ativa', idx === i));
+  document.querySelectorAll('.frame-wrap').forEach((el, idx) => el.classList.toggle('ativo', idx === i));
+  const a = AGENTES[i];
+  const wrap = document.getElementById('frame_' + a.id);
+  if (!wrap.dataset.carregado) {
+    wrap.innerHTML = `<iframe src="${a.prefixo}" title="${esc(a.nome)}"></iframe>`;
+    wrap.dataset.carregado = '1';
+  }
+}
+
+init();
+</script>
+</body>
+</html>
