@@ -301,15 +301,22 @@ let CATEGORIAS_CFG = [];
 let CFG_ATUAL = null;
 
 async function carregarConfig() {
-  const meuEmail = localStorage.getItem(MEU_EMAIL_KEY) || '';
-  document.getElementById('meu_email').value = meuEmail;
-
   const [cfg, cats] = await Promise.all([
     (await fetch('api/config')).json(),
     (await fetch('api/categorias')).json(),
   ]);
   CFG_ATUAL = cfg;
   CATEGORIAS_CFG = cats.categorias;
+
+  // Demo sem login real: se ninguém "entrou" ainda nesta sessão, assume que
+  // quem está usando o painel é o administrador já cadastrado — evita ter
+  // que digitar o e-mail toda vez que a aba é aberta.
+  let meuEmail = localStorage.getItem(MEU_EMAIL_KEY);
+  if (!meuEmail && cfg.admin_email) {
+    meuEmail = cfg.admin_email;
+    localStorage.setItem(MEU_EMAIL_KEY, meuEmail);
+  }
+  document.getElementById('meu_email').value = meuEmail || '';
 
   renderAlcadasCfg(cfg.alcadas);
 
