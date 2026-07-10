@@ -57,6 +57,20 @@ def listar_agentes():
     return jsonify({"agentes": AGENTES})
 
 
+@app.route("/api/diagnostico", methods=["GET"])
+def diagnostico():
+    """Checagem rápida de ambiente sem expor segredos — usar para confirmar
+    que as variáveis necessárias estão presentes no serviço em produção."""
+    chave = os.environ.get("ANTHROPIC_API_KEY", "")
+    return jsonify({
+        "anthropic_api_key_presente": bool(chave),
+        "anthropic_api_key_prefixo": (chave[:7] + "...") if chave else None,
+        "anthropic_api_key_formato_valido": chave.startswith("sk-ant-") if chave else False,
+        "modo_simulado": os.environ.get("MODO_SIMULADO", "(não definido)"),
+        "porta": os.environ.get("PORT", "(não definido — Railway deveria injetar)"),
+    })
+
+
 if __name__ == "__main__":
     porta = int(os.environ.get("PORT", os.environ.get("PORTA_HUB", 5000)))
     app.run(host="0.0.0.0", port=porta, debug=os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true"))
