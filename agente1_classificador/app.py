@@ -28,7 +28,9 @@ load_dotenv()
 
 from comum.claude_utils import chamar_claude_json
 from comum.fabrica_dm import obter_cliente_dm
-from comum.config_store import carregar_config, salvar_config, elegivel_compra_spot
+from comum.config_store import (
+    carregar_config, salvar_config, elegivel_compra_spot, eh_admin, buscar_responsavel_time,
+)
 
 bp = Blueprint("agente1", __name__)
 
@@ -222,6 +224,7 @@ Valide e classifique esta requisição."""
 
     analise_alcada = None
     acao_dm = None
+    responsavel_time = None
     try:
         if not resultado["requisicao_valida"]:
             dm.interagir_chamado(
@@ -248,19 +251,43 @@ Tabela de alçadas de aprovação vigente:
 Determine a alçada necessária e recomende aprovar, aprovar com ressalvas ou reprovar."""
             analise_alcada = chamar_claude_json(SYSTEM_APROVACAO, prompt_alcada, SCHEMA_APROVACAO)
 
+            # Se ultrapassa a alçada do comprador e o time da categoria tem um
+            # responsável configurado (aba Configurações > Hierarquia de Times),
+            # o chamado escala nominalmente para essa pessoa — o disparo do
+            # e-mail de aviso fica a cargo da integração com o Desk Manager.
+            if not analise_alcada["dentro_alcada"]:
+                responsavel_time = buscar_responsavel_time(config, resultado["categoria"])
+
             dm.rotear_chamado(chave, resultado["categoria"])
-            dm.interagir_chamado(
-                chave,
-                "[Agente IA] Requisição classificada — aguardando aprovação por alçada.\n"
-                f"Categoria: {resultado['categoria']} / {resultado['subcategoria']}\n"
-                f"Urgência avaliada: {resultado['urgencia_avaliada']}\n"
-                f"Nível de aprovação necessário: {analise_alcada['nivel_aprovacao_necessario']}\n"
-                f"Recomendação da IA: {analise_alcada['recomendacao']}\n"
-                + ("Elegível para compra spot (fast-track).\n" if spot else "")
-                + f"Resumo: {resultado['resumo_para_comprador']}",
-                status="Aguardando Aprovação por Alçada",
-            )
-            acao_dm = "aguardando_aprovacao_alcada"
+
+            if responsavel_time:
+                status_dm = "Aguardando Aprovação do Superior"
+                msg = (
+                    "[Agente IA] Requisição classificada — aguardando aprovação do superior.\n"
+                    f"Categoria: {resultado['categoria']} / {resultado['subcategoria']}\n"
+                    f"Urgência avaliada: {resultado['urgencia_avaliada']}\n"
+                    f"Time responsável: {responsavel_time['time']}\n"
+                    f"Aprovador: {responsavel_time['responsavel_nome']} <{responsavel_time['responsavel_email']}>\n"
+                    f"Recomendação da IA: {analise_alcada['recomendacao']}\n"
+                    "Aviso ao aprovador será enviado por e-mail via integração com o Desk Manager.\n"
+                    + ("Elegível para compra spot (fast-track).\n" if spot else "")
+                    + f"Resumo: {resultado['resumo_para_comprador']}"
+                )
+                acao_dm = "aguardando_aprovacao_do_superior"
+            else:
+                status_dm = "Aguardando Aprovação por Alçada"
+                msg = (
+                    "[Agente IA] Requisição classificada — aguardando aprovação por alçada.\n"
+                    f"Categoria: {resultado['categoria']} / {resultado['subcategoria']}\n"
+                    f"Urgência avaliada: {resultado['urgencia_avaliada']}\n"
+                    f"Nível de aprovação necessário: {analise_alcada['nivel_aprovacao_necessario']}\n"
+                    f"Recomendação da IA: {analise_alcada['recomendacao']}\n"
+                    + ("Elegível para compra spot (fast-track).\n" if spot else "")
+                    + f"Resumo: {resultado['resumo_para_comprador']}"
+                )
+                acao_dm = "aguardando_aprovacao_alcada"
+
+            dm.interagir_chamado(chave, msg, status=status_dm)
     except Exception as e:
         acao_dm = f"erro_desk_manager: {e}"
 
@@ -269,6 +296,7 @@ Determine a alçada necessária e recomende aprovar, aprovar com ressalvas ou re
         "classificacao": resultado,
         "analise_alcada": analise_alcada,
         "elegivel_compra_spot": spot,
+        "responsavel_time": responsavel_time,
         "acao_desk_manager": acao_dm,
     }
 
@@ -346,16 +374,35 @@ def categorias():
 @bp.route("/api/config", methods=["GET"])
 def obter_config():
     """Regras de negócio configuráveis pelo usuário master: alçadas de
-    aprovação e regras de compra spot. Persistidas em
-    comum/config_regras.json."""
+    aprovação, regras de compra spot, critérios de RFQ e hierarquia de
+    times. Persistidas em comum/config_regras.json."""
     return jsonify(carregar_config())
+
+
+@bp.route("/api/config/sou-admin", methods=["GET"])
+def sou_admin():
+    """Checagem client-side de quem pode editar a Configuração — usada
+    pela aba Administração para liberar/bloquear os campos de edição."""
+    email = request.args.get("email", "")
+    config = carregar_config()
+    return jsonify({"admin": eh_admin(config, email), "admin_email": config.get("admin_email", "")})
 
 
 @bp.route("/api/config", methods=["POST"])
 def atualizar_config():
     novo = request.get_json(force=True)
-    if not isinstance(novo, dict) or not all(k in novo for k in ("alcadas", "compra_spot")):
-        return jsonify({"erro": "estrutura de configuração inválida — esperado alcadas e compra_spot"}), 400
+    if not isinstance(novo, dict) or not all(
+        k in novo for k in ("alcadas", "compra_spot", "admin_email", "criterios_rfq", "hierarquia_times")
+    ):
+        return jsonify({"erro": "estrutura de configuração inválida — esperado alcadas, compra_spot, "
+                                 "admin_email, criterios_rfq e hierarquia_times"}), 400
+
+    atual = carregar_config()
+    editor_email = novo.pop("editor_email", "") or request.args.get("editor_email", "")
+    if not eh_admin(atual, editor_email):
+        return jsonify({"erro": f"Apenas o administrador ({atual.get('admin_email', '(não definido)')}) "
+                                 "pode alterar estas configurações."}), 403
+
     salvar_config(novo)
     return jsonify({"ok": True, "config": novo})
 

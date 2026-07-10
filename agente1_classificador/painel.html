@@ -23,7 +23,7 @@
 
   <div class="abas">
     <div class="aba ativa" onclick="aba(0)">Requisições</div>
-    <div class="aba" onclick="aba(1)">Configurações (Alçadas &amp; Compra Spot)</div>
+    <div class="aba" onclick="aba(1)">Configurações (Alçadas, RFQ &amp; Times)</div>
   </div>
 
   <!-- ABA 0: REQUISIÇÕES -->
@@ -46,30 +46,56 @@
 
   <!-- ABA 1: CONFIGURAÇÕES -->
   <div class="painel-aba bloco-cfg" id="painel1" style="display:none">
-    <h2>Alçadas de Aprovação</h2>
-    <div class="fonte">Níveis de aprovação por valor — escalonamento Comprador → Gestor da Área → Diretor → VP/Comitê, usado logo após a classificação da requisição.</div>
-    <table id="tbl_alcadas_cfg"><tr><th>Nível</th><th>Perfil</th><th>Limite (R$)</th><th>Sem limite superior</th><th></th></tr></table>
-    <button class="sec" onclick="adicionarLinhaAlcada()" style="margin-top:10px">+ Adicionar nível</button>
 
-    <h2>Regras de Compra Spot</h2>
-    <div class="fonte">Requisições dentro destes critérios são sinalizadas como elegíveis para compra rápida (fast-track), sem o fluxo completo de cotação.</div>
+    <h2>Acesso do Administrador</h2>
+    <div class="fonte">Somente o e-mail cadastrado como administrador pode alterar esta tela. Em uma instalação nova, informe aqui o e-mail de quem vai administrar o sistema.</div>
     <div class="campo-decisor">
-      <label><input type="checkbox" id="cfg_spot_ativo"> Ativo</label>
-      <input type="number" id="cfg_spot_limite" placeholder="Limite de valor em R$" step="0.01" style="width:180px">
-      <select id="cfg_spot_urgencia">
-        <option value="baixa">Urgência mínima: baixa</option>
-        <option value="media">Urgência mínima: média</option>
-        <option value="alta">Urgência mínima: alta</option>
-        <option value="critica">Urgência mínima: crítica</option>
-      </select>
+      <input type="text" id="meu_email" placeholder="seu e-mail" style="min-width:240px">
+      <button class="sec" onclick="entrarComoAdmin()">Entrar</button>
+      <span id="admin_status" class="muted"></span>
     </div>
-    <div class="muted" style="margin-top:12px;font-size:.8rem">Categorias elegíveis para compra spot:</div>
-    <div id="cfg_spot_categorias" style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem"></div>
 
-    <div style="margin-top:22px">
-      <button onclick="salvarConfig()">Salvar Configurações</button>
-      <span id="cfg_status" class="muted" style="margin-left:10px"></span>
-    </div>
+    <fieldset id="fieldset_cfg" disabled style="border:none;padding:0;margin-top:8px;opacity:.5">
+      <h2 style="margin-top:24px">E-mail do Administrador</h2>
+      <div class="fonte">Quem pode acessar e alterar critérios de RFQ, alçadas e hierarquia de times. Trocar este e-mail transfere a administração.</div>
+      <div class="campo-decisor">
+        <input type="text" id="cfg_admin_email" placeholder="admin@empresa.com" style="min-width:260px">
+      </div>
+
+      <h2>Alçadas de Aprovação</h2>
+      <div class="fonte">Níveis de aprovação por valor — escalonamento Comprador → Gestor da Área → Diretor → VP/Comitê, usado logo após a classificação da requisição.</div>
+      <table id="tbl_alcadas_cfg"><tr><th>Nível</th><th>Perfil</th><th>Limite (R$)</th><th>Sem limite superior</th><th></th></tr></table>
+      <button class="sec" onclick="adicionarLinhaAlcada()" style="margin-top:10px">+ Adicionar nível</button>
+
+      <h2>Regras de Compra Spot</h2>
+      <div class="fonte">Requisições dentro destes critérios são sinalizadas como elegíveis para compra rápida (fast-track), sem o fluxo completo de cotação.</div>
+      <div class="campo-decisor">
+        <label><input type="checkbox" id="cfg_spot_ativo"> Ativo</label>
+        <input type="number" id="cfg_spot_limite" placeholder="Limite de valor em R$" step="0.01" style="width:180px">
+        <select id="cfg_spot_urgencia">
+          <option value="baixa">Urgência mínima: baixa</option>
+          <option value="media">Urgência mínima: média</option>
+          <option value="alta">Urgência mínima: alta</option>
+          <option value="critica">Urgência mínima: crítica</option>
+        </select>
+      </div>
+      <div class="muted" style="margin-top:12px;font-size:.8rem">Categorias elegíveis para compra spot:</div>
+      <div id="cfg_spot_categorias" style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem"></div>
+
+      <h2>Critérios da RFQ</h2>
+      <div class="fonte">Critérios padrão que o Agente 2 usa ao montar a cotação e o mapa comparativo — pode complementar com critérios específicos por requisição.</div>
+      <div id="cfg_criterios_rfq" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
+      <button class="sec" onclick="adicionarCriterioRfq()" style="margin-top:10px">+ Adicionar critério</button>
+
+      <h2>Hierarquia de Times (aprovação do superior)</h2>
+      <div class="fonte">Por categoria, quem é o responsável que aprova quando a requisição ultrapassa a alçada do comprador. Deixe nome/e-mail em branco para usar a alçada genérica por perfil. O aviso ao responsável é enviado por e-mail via integração com o Desk Manager.</div>
+      <table id="tbl_hierarquia_cfg"><tr><th>Categoria</th><th>Time</th><th>Nome do responsável</th><th>E-mail do responsável</th></tr></table>
+
+      <div style="margin-top:22px">
+        <button onclick="salvarConfig()">Salvar Configurações</button>
+        <span id="cfg_status" class="muted" style="margin-left:10px"></span>
+      </div>
+    </fieldset>
   </div>
 
 <script>
@@ -90,6 +116,9 @@ function badgeStatus(status) {
   if (s.includes('aguardando')) return `<span class="badge urg">${esc(status)}</span>`;
   return `<span class="badge urg">${esc(status || 'Aberto')}</span>`;
 }
+
+const MEU_EMAIL_KEY = 'dm_meu_email';
+let SOU_ADMIN = false;
 
 function mostrarErro(container, mensagem) {
   const id = 'erro_' + Math.random().toString(36).slice(2);
@@ -193,6 +222,8 @@ function render(chave, data) {
   let statusBadge;
   if (!c.requisicao_valida) {
     statusBadge = '<span class="badge erro">✕ INVÁLIDA — devolvida ao solicitante</span>';
+  } else if (data.responsavel_time) {
+    statusBadge = '<span class="badge urg">⏳ AGUARDANDO APROVAÇÃO DO SUPERIOR</span>';
   } else {
     statusBadge = '<span class="badge urg">⏳ AGUARDANDO APROVAÇÃO POR ALÇADA</span>';
   }
@@ -221,9 +252,12 @@ function render(chave, data) {
 
   if (c.requisicao_valida && a) {
     const rotulo = { aprovar: 'RECOMENDA APROVAR', aprovar_com_ressalvas: 'APROVAR COM RESSALVAS', reprovar: 'RECOMENDA REPROVAR' };
+    const r = data.responsavel_time;
     html += `
       <div class="linha-r"><b>Valor estimado</b>${moeda(data.chamado.valor_estimado)}</div>
       <div class="linha-r"><b>Dentro da alçada do comprador?</b>${a.dentro_alcada ? '<span class="badge ok">SIM</span>' : '<span class="badge urg">NÃO — precisa escalar</span>'}</div>
+      ${r ? `<div class="linha-r"><b>Status</b><span class="badge urg">⏳ AGUARDANDO APROVAÇÃO DO SUPERIOR</span></div>
+      <div class="linha-r"><b>Aprovador (${esc(r.time)})</b>${esc(r.responsavel_nome)} — ${esc(r.responsavel_email)}<br><span class="muted" style="font-size:.75rem">Aviso enviado por e-mail via integração com o Desk Manager.</span></div>` : ''}
       <div class="linha-r"><b>Nível de aprovação necessário</b>${esc(a.nivel_aprovacao_necessario)}</div>
       ${a.cadeia_escalonamento.length ? `<div class="linha-r"><b>Cadeia de escalonamento</b>${a.cadeia_escalonamento.map(esc).join(' → ')}</div>` : ''}
       <div class="linha-r"><b>Recomendação da IA</b><span class="decisao d-${a.recomendacao}">${rotulo[a.recomendacao]}</span></div>
@@ -264,15 +298,22 @@ async function decidir(chave, decisao) {
 
 // ---------- ABA 1: CONFIGURAÇÕES ----------
 let CATEGORIAS_CFG = [];
+let CFG_ATUAL = null;
 
 async function carregarConfig() {
+  const meuEmail = localStorage.getItem(MEU_EMAIL_KEY) || '';
+  document.getElementById('meu_email').value = meuEmail;
+
   const [cfg, cats] = await Promise.all([
     (await fetch('api/config')).json(),
     (await fetch('api/categorias')).json(),
   ]);
+  CFG_ATUAL = cfg;
   CATEGORIAS_CFG = cats.categorias;
 
   renderAlcadasCfg(cfg.alcadas);
+
+  document.getElementById('cfg_admin_email').value = cfg.admin_email || '';
 
   document.getElementById('cfg_spot_ativo').checked = !!cfg.compra_spot.ativo;
   document.getElementById('cfg_spot_limite').value = cfg.compra_spot.limite_valor;
@@ -282,6 +323,63 @@ async function carregarConfig() {
   document.getElementById('cfg_spot_categorias').innerHTML = CATEGORIAS_CFG.map(c =>
     `<label><input type="checkbox" class="chk_cat_spot" value="${esc(c)}" ${permitidas.has(c) ? 'checked' : ''}> ${esc(c)}</label>`
   ).join('');
+
+  renderCriteriosRfq(cfg.criterios_rfq || []);
+  renderHierarquiaCfg(cfg.hierarquia_times || []);
+
+  await checarAdmin(meuEmail);
+}
+
+async function checarAdmin(email) {
+  const status = document.getElementById('admin_status');
+  const fieldset = document.getElementById('fieldset_cfg');
+  if (!email) {
+    SOU_ADMIN = false;
+    fieldset.disabled = true; fieldset.style.opacity = '.5';
+    status.textContent = '';
+    return;
+  }
+  const data = await (await fetch('api/config/sou-admin?email=' + encodeURIComponent(email))).json();
+  SOU_ADMIN = !!data.admin;
+  fieldset.disabled = !SOU_ADMIN;
+  fieldset.style.opacity = SOU_ADMIN ? '1' : '.5';
+  status.textContent = SOU_ADMIN
+    ? 'Acesso de administrador liberado.'
+    : `Somente ${data.admin_email || '(admin não definido)'} pode editar — você está em modo leitura.`;
+}
+
+async function entrarComoAdmin() {
+  const email = document.getElementById('meu_email').value.trim();
+  localStorage.setItem(MEU_EMAIL_KEY, email);
+  await checarAdmin(email);
+}
+
+function linhaCriterioRfqHtml(texto) {
+  return `<div class="campo-decisor"><input type="text" class="cfg_criterio_rfq" value="${esc(texto)}" style="flex:1"><button class="linha perigo" onclick="this.closest('div').remove()">Remover</button></div>`;
+}
+
+function renderCriteriosRfq(criterios) {
+  document.getElementById('cfg_criterios_rfq').innerHTML = criterios.map(linhaCriterioRfqHtml).join('');
+}
+
+function adicionarCriterioRfq() {
+  document.getElementById('cfg_criterios_rfq').insertAdjacentHTML('beforeend', linhaCriterioRfqHtml(''));
+}
+
+function linhaHierarquiaHtml(h) {
+  return `
+    <tr data-categoria="${esc(h.categoria)}">
+      <td>${esc(h.categoria)}</td>
+      <td><input type="text" class="hq_time" value="${esc(h.time || '')}"></td>
+      <td><input type="text" class="hq_nome" value="${esc(h.responsavel_nome || '')}" placeholder="(usa alçada genérica)"></td>
+      <td><input type="text" class="hq_email" value="${esc(h.responsavel_email || '')}" placeholder="email@empresa.com"></td>
+    </tr>`;
+}
+
+function renderHierarquiaCfg(hierarquia) {
+  document.getElementById('tbl_hierarquia_cfg').innerHTML =
+    `<tr><th>Categoria</th><th>Time</th><th>Nome do responsável</th><th>E-mail do responsável</th></tr>` +
+    hierarquia.map(linhaHierarquiaHtml).join('');
 }
 
 function linhaAlcadaHtml(a) {
@@ -320,7 +418,17 @@ async function salvarConfig() {
 
   const categorias_permitidas = [...document.querySelectorAll('.chk_cat_spot:checked')].map(c => c.value);
 
+  const criterios_rfq = [...document.querySelectorAll('.cfg_criterio_rfq')].map(i => i.value.trim()).filter(Boolean);
+
+  const hierarquia_times = [...document.querySelectorAll('#tbl_hierarquia_cfg tr')].slice(1).map(tr => ({
+    categoria: tr.dataset.categoria,
+    time: tr.querySelector('.hq_time').value.trim(),
+    responsavel_nome: tr.querySelector('.hq_nome').value.trim(),
+    responsavel_email: tr.querySelector('.hq_email').value.trim(),
+  }));
+
   const config = {
+    admin_email: document.getElementById('cfg_admin_email').value.trim(),
     alcadas,
     compra_spot: {
       ativo: document.getElementById('cfg_spot_ativo').checked,
@@ -328,6 +436,9 @@ async function salvarConfig() {
       urgencia_minima: document.getElementById('cfg_spot_urgencia').value,
       categorias_permitidas,
     },
+    criterios_rfq,
+    hierarquia_times,
+    editor_email: localStorage.getItem(MEU_EMAIL_KEY) || '',
   };
 
   const status = document.getElementById('cfg_status');

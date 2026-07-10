@@ -22,6 +22,7 @@ load_dotenv()
 
 from comum.claude_utils import chamar_claude_json
 from comum.fabrica_dm import obter_cliente_dm
+from comum.config_store import carregar_config
 
 bp = Blueprint("agente2", __name__)
 
@@ -170,13 +171,21 @@ def gerar_rfq():
         return jsonify({"erro": f"Chamado {chave} ainda não foi Aprovado (status atual: {chamado.get('status')}). "
                                  f"Conclua a Aprovação por Alçada no Agente 1 antes de gerar a RFQ."}), 409
 
+    criterios_rfq = carregar_config().get("criterios_rfq") or []
+    criterios_txt = "\n".join(f"- {c}" for c in criterios_rfq) or "(nenhum critério padrão cadastrado)"
+
     prompt = f"""Requisição aprovada (tabela ChamadosSuporte do Desk Manager) — gerar RFQ:
 
 Item/objeto da compra: {chamado.get('item', '')}
 Quantidade: {chamado.get('quantidade', '')}
 Descrição/justificativa: {chamado.get('descricao', '')}
 Centro de custo: {chamado.get('centro_custo', '')}
-Urgência: {chamado.get('urgencia', '')}"""
+Urgência: {chamado.get('urgencia', '')}
+
+Critérios de avaliação padrão da empresa (cadastrados na tela de Configurações
+do Agente 1 — use estes como base de criterios_avaliacao, pode complementar
+com critérios específicos desta requisição se fizer sentido):
+{criterios_txt}"""
 
     rfq = chamar_claude_json(SYSTEM_RFQ, prompt, SCHEMA_RFQ)
     return jsonify({"chamado": chamado, "rfq": rfq})
